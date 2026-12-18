@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "Story": {
+      "title": "Story",
+      "description": "A non-explicit 18+ anonymous or pseudonymous community story or personal thought.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140,
+          "description": "Headline of the story."
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 280,
+          "description": "Short summary preview of the story."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 6000,
+          "description": "Full story prose."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Story category name."
+        },
+        "penName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Anonymous or pseudonymous display name."
+        },
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Whether the author chose Anonymous display."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"],
+          "description": "Publication visibility state."
+        },
+        "readMinutes": {
+          "type": "integer",
+          "description": "Estimated reading time in minutes."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total appreciation count."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "title",
+        "excerpt",
+        "content",
+        "category",
+        "penName",
+        "isAnonymous",
+        "status",
+        "readMinutes",
+        "likesCount",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII member profile storing anonymous pen name and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "penName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "favoriteCategory": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "membershipTier": {
+          "type": "string",
+          "enum": ["free"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "penName",
+        "bio",
+        "favoriteCategory",
+        "membershipTier",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly private PII and 18+ confirmation record isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ageConfirmed18Plus": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "ageConfirmed18Plus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Saved story reference in a user's private reading list.",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "penName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storyId", "title", "category", "penName", "savedAt"]
+    },
+    "UserLike": {
+      "title": "UserLike",
+      "description": "Tracks whether a user appreciated a specific story.",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storyId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Anonymous 18+ community stories without PII."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-scoped non-PII profile settings and pen name."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly isolated PII and 18+ verification document."
+    },
+    "/users/{userId}/bookmarks/{storyId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Private bookmarked stories for the authenticated user."
+    },
+    "/users/{userId}/likes/{storyId}": {
+      "schema": { "$ref": "#/entities/UserLike" },
+      "description": "Per-user story appreciation marker."
+    }
+  }
+}

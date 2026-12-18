@@ -1,0 +1,248 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidStory(data) {
+      return data.keys().hasAll([
+          'title', 'excerpt', 'content', 'category', 'penName',
+          'isAnonymous', 'status', 'readMinutes', 'likesCount',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'excerpt', 'content', 'category', 'penName',
+          'isAnonymous', 'status', 'readMinutes', 'likesCount',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 280
+        && data.content is string && data.content.size() >= 40 && data.content.size() <= 6000
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.penName is string && data.penName.size() >= 2 && data.penName.size() <= 40
+        && data.isAnonymous is bool
+        && data.status is string && (data.status == 'published' || data.status == 'draft')
+        && data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 30
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'penName', 'bio', 'favoriteCategory', 'membershipTier', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'penName', 'bio', 'favoriteCategory', 'membershipTier', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.penName is string && data.penName.size() >= 2 && data.penName.size() <= 40
+        && data.bio is string && data.bio.size() <= 300
+        && data.favoriteCategory is string && data.favoriteCategory.size() <= 80
+        && data.membershipTier is string && data.membershipTier == 'free'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'ageConfirmed18Plus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'ageConfirmed18Plus', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.ageConfirmed18Plus is bool && data.ageConfirmed18Plus == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, storyId) {
+      return data.keys().hasAll(['storyId', 'title', 'category', 'penName', 'savedAt'])
+        && data.keys().hasOnly(['storyId', 'title', 'category', 'penName', 'savedAt'])
+        && isValidId(data.storyId) && data.storyId == storyId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 40
+        && data.savedAt is timestamp;
+    }
+
+    function isValidLike(data, storyId) {
+      return data.keys().hasAll(['storyId', 'createdAt'])
+        && data.keys().hasOnly(['storyId', 'createdAt'])
+        && isValidId(data.storyId) && data.storyId == storyId
+        && data.createdAt is timestamp;
+    }
+
+    // Stories Collection (No PII)
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().authorId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(storyId)
+        && isValidStory(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(storyId)
+        && isValidStory(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits story content/status
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'excerpt', 'content', 'category', 'penName', 'isAnonymous', 'status', 'readMinutes', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Authenticated user toggles like atomically with users/{uid}/likes/{storyId}
+          (
+            existing().status == 'published'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (
+              (
+                incoming().likesCount == existing().likesCount + 1
+                && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(storyId))
+                && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(storyId))
+              )
+              ||
+              (
+                incoming().likesCount == existing().likesCount - 1
+                && exists(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(storyId))
+                && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(storyId))
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(storyId)
+        && existing().authorId == request.auth.uid;
+    }
+
+    // Split User Profile (Non-PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'penName', 'bio', 'favoriteCategory', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // Strictly isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && docId == 'info' && isOwner(userId);
+      }
+
+      // User Bookmarks
+      match /bookmarks/{storyId} {
+        allow get: if isValidId(userId) && isValidId(storyId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(storyId)
+          && isOwner(userId)
+          && isValidBookmark(incoming(), storyId)
+          && incoming().savedAt == request.time;
+
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(storyId) && isOwner(userId);
+      }
+
+      // User Likes
+      match /likes/{storyId} {
+        allow get: if isValidId(userId) && isValidId(storyId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(storyId)
+          && isOwner(userId)
+          && isValidLike(incoming(), storyId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(storyId) && isOwner(userId);
+      }
+    }
+  }
+}

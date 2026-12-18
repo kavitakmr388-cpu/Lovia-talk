@@ -1,0 +1,6 @@
+{
+  "name": "LOVIA Talk",
+  "description": "An 18+ anonymous storytelling and personal thoughts platform with a clearly identified AI companion, featuring DESIRE SPACE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
